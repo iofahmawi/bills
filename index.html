@@ -1625,7 +1625,9 @@ function loadTesseract() {
     if (!tesseractPromise) {
         tesseractPromise = new Promise((resolve, reject) => {
             const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+            // نسخة ثابتة + crossOrigin حتى يُخزَّن الملف في الكاش ويعمل بدون إنترنت
+            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+            script.crossOrigin = 'anonymous';
             script.onload = resolve;
             script.onerror = () => { script.remove(); tesseractPromise = null; reject(new Error('tesseract load failed')); };
             document.head.appendChild(script);
@@ -1633,6 +1635,27 @@ function loadTesseract() {
     }
     return tesseractPromise;
 }
+
+// تحميل ملفات OCR مرة واحدة في الخلفية (عند وجود إنترنت) ليخزّنها الـ Service Worker
+// وبعدها تعمل ميزة "جلب القراءات" بدون إنترنت
+async function warmUpOcr() {
+    if (!navigator.onLine) return;
+    try { if (localStorage.getItem('ocr_ready') === '1') return; } catch (e) {}
+    let w = null;
+    try {
+        await loadTesseract();
+        w = await Tesseract.createWorker('eng');
+        // لا نعتبرها جاهزة إلا إذا كان الـ Service Worker يتحكم بالصفحة وقت التحميل
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+            try { localStorage.setItem('ocr_ready', '1'); } catch (e) {}
+        }
+    } catch (e) {
+        console.warn('OCR warm-up failed', e);
+    } finally {
+        if (w) { try { await w.terminate(); } catch (e) {} }
+    }
+}
+window.addEventListener('load', () => setTimeout(warmUpOcr, 3000));
 
 // يحدد موضع دائرتي (القراءة السابقة) و(القراءة الحالية) حتى لا يتأثر القص بمكان السكرول
 function findReadingDots(img) {
@@ -1771,7 +1794,11 @@ async function readingsImageSelected(e) {
         localStorage.setItem('calculator_readingAsOf', `${current}|${asOf.getTime()}`);
     } catch (err) {
         console.error(err);
-        showReadingsError('تعذرت قراءة الصورة، تأكد من الاتصال بالإنترنت وحاول مرة أخرى.');
+        if (!navigator.onLine || (err && err.message === 'tesseract load failed')) {
+            showReadingsError('ملفات قراءة الصور غير محمّلة بعد، افتح التطبيق مرة واحدة مع اتصال بالإنترنت ثم حاول مجدداً.');
+        } else {
+            showReadingsError('تعذرت قراءة الصورة، جرّب صورة أوضح.');
+        }
     } finally {
         if (worker) await worker.terminate();
         URL.revokeObjectURL(url);
