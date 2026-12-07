@@ -343,6 +343,10 @@
                     <div class="dropdown-item-icon" style="background:#fef3c7;color:#d97706;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
                     <span id="consumption-mode-label">وضع الاستهلاك</span>
                 </button>
+                <button class="dropdown-item" onclick="fetchReadings(); closeDropdown()">
+                    <div class="dropdown-item-icon" style="background:#cffafe;color:#0891b2;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
+                    جلب القراءات
+                </button>
                 <button class="dropdown-item" id="loss-mode-btn" onclick="openLossModal(); closeDropdown()">
                     <div class="dropdown-item-icon" style="background:#fee2e2;color:#dc2626;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg></div>
                     <span id="loss-mode-label">إضافة استهلاك</span>
@@ -499,6 +503,12 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
 <input type="file" id="drawer-import-input" accept=".json" onchange="drawerImportFile(event)">
+
+<input type="file" id="readings-image-input" accept="image/*" style="display:none;" onchange="readingsImageSelected(event)">
+
+<div id="ocr-loading" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.7);z-index:3000;justify-content:center;align-items:center;padding:30px;backdrop-filter:blur(4px);">
+    <div style="background:var(--white);border-radius:20px;padding:24px;width:100%;max-width:300px;text-align:center;font-weight:700;color:var(--text-main);">جارٍ قراءة الصورة...</div>
+</div>
 
 <!-- نافذة تأكيد المسح -->
 <div id="rollover-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.7);z-index:3000;justify-content:center;align-items:center;padding:30px;backdrop-filter:blur(4px);">
@@ -803,6 +813,7 @@ function calculateElectricBill() {
 
     let avgDivHtml = "";
     let lossAccrued = 0;
+    let estimatedSince = 0;
     if (hasPrevious && readingDayValue !== "") {
         const dateParts = readingDayValue.split("-");
         if (dateParts.length === 3) {
@@ -818,11 +829,19 @@ function calculateElectricBill() {
             const endDateOfCycle = new Date(y, m + 1, d);
             const totalCycleDays = Math.round((endDateOfCycle - startDate) / (1000 * 60 * 60 * 24));
 
+            // استهلاك تقديري بعد قراءة 12 صباحاً (للقراءات المجلوبة من الصورة فقط)
+            const asOf = getReadingAsOf(currentReadingValue);
+            if (asOf && asOf > startDate && now > asOf) {
+                estimatedSince = (consumption / (asOf - startDate)) * (now - asOf);
+            }
+            const measured = consumption;
+            if (estimatedSince > 0) consumption = Math.round(measured + estimatedSince);
+
             // إضافة استهلاك (فاقد تقديري) - يُوزَّع على الأيام التي مضت من الدورة
             const lossAmountSaved = parseFloat(localStorage.getItem('calculator_lossAmount'));
             if (!isNaN(lossAmountSaved) && lossAmountSaved > 0 && totalCycleDays > 0) {
                 lossAccrued = (lossAmountSaved / totalCycleDays) * diffDays;
-                consumption = Math.round(consumption + lossAccrued);
+                consumption = Math.round(measured + estimatedSince + lossAccrued);
             }
 
             const dailyAvgRaw = parseFloat((consumption / diffDays).toFixed(2));
@@ -894,6 +913,7 @@ function calculateElectricBill() {
         </div>
         ${avgDivHtml}
         <div class="result-row" style="margin-top:15px;margin-bottom:10px;"><span class="result-label" style="font-weight:bold;font-size:0.94rem;">الاستهلاك الحالي ${formatNumber(consumption)} كيلوواط:</span></div>
+        ${estimatedSince > 0 ? `<div style="font-size:0.84rem;color:var(--text-muted);margin:-4px 0 10px;">يشمل ${formatNumber(estimatedSince.toFixed(1))} كيلوواط تقديرية بعد قراءة الساعة 12 صباحاً</div>` : ''}
         <div class="table-container" style="">
             <table><thead><tr><th>الشريحة</th><th>الاستهلاك</th><th>التعرفة</th><th>الإجمالي</th></tr></thead>
             <tbody>${tableRowsHtml}</tbody></table>
@@ -1125,6 +1145,7 @@ function doRollover() {
         }
         localStorage.setItem('calculator_previousReading', currentReading);
         localStorage.removeItem('calculator_currentReading');
+        localStorage.removeItem('calculator_readingAsOf');
 
         // تقديم تاريخ الفاتورة شهراً واحداً
         const savedDay = localStorage.getItem('calculator_day');
@@ -1431,6 +1452,7 @@ const ALL_DATA_KEYS = [
     'calculator_phase',
     'calculator_subscriptionType',
     'calculator_lossAmount',
+    'calculator_readingAsOf',
     'water_currentReading',
     'water_previousReading',
     'water_sewerService'
@@ -1564,6 +1586,161 @@ document.getElementById('loss-save').onclick = () => {
 
 updateLossModeLabel();
 
+// =============================================
+// جلب القراءات من لقطة شاشة (التعرف البصري)
+// =============================================
+function fetchReadings() {
+    document.getElementById('readings-image-input').click();
+}
+
+let tesseractPromise = null;
+
+function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve();
+    if (!tesseractPromise) {
+        tesseractPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+            script.onload = resolve;
+            script.onerror = () => { script.remove(); tesseractPromise = null; reject(new Error('tesseract load failed')); };
+            document.head.appendChild(script);
+        });
+    }
+    return tesseractPromise;
+}
+
+// يحدد موضع دائرتي (القراءة السابقة) و(القراءة الحالية) حتى لا يتأثر القص بمكان السكرول
+function findReadingDots(img) {
+    const W = img.width, H = img.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+
+    const x0 = Math.round(W * 0.879);
+    const stripW = Math.max(1, Math.round(W * 0.01));
+    const px = ctx.getImageData(x0, 0, stripW, H).data;
+
+    // تجميع الصفوف الزرقاء المتقاربة (الدائرة المفرغة تظهر كحلقتين متقاربتين)
+    const groups = [];
+    for (let y = 0; y < H; y++) {
+        let blue = false;
+        for (let x = 0; x < stripW; x++) {
+            const i = (y * stripW + x) * 4;
+            if (px[i] < 90 && px[i + 1] > 80 && px[i + 1] < 170 && px[i + 2] > 190) { blue = true; break; }
+        }
+        if (!blue) continue;
+        const last = groups[groups.length - 1];
+        if (last && y - last.end < W * 0.03) last.end = y;
+        else groups.push({ start: y, end: y });
+    }
+
+    const dots = groups
+        .filter(g => (g.end - g.start) > W * 0.022 && (g.end - g.start) < W * 0.045)
+        .map(g => (g.start + g.end) / 2);
+
+    for (let i = 0; i < dots.length - 1; i++) {
+        const gap = (dots[i + 1] - dots[i]) / W;
+        if (gap > 0.25 && gap < 0.37) return { previous: dots[i], current: dots[i + 1] };
+    }
+    return null;
+}
+
+// قص منطقة الرقم وتحويلها لأبيض/أسود
+function cropReading(img, centerY) {
+    const srcX = img.width * 0.197;
+    const srcW = img.width * 0.20;
+    const srcH = img.width * 0.061;
+    const srcY = centerY - srcH / 2;
+
+    const scale = 4;
+    const canvas = document.createElement('canvas');
+    canvas.width = srcW * scale;
+    canvas.height = srcH * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, canvas.width, canvas.height);
+
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+        const gray = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        const v = gray < 200 ? 0 : 255;
+        d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return canvas;
+}
+
+function getReadingAsOf(currentValue) {
+    const [value, time] = (localStorage.getItem('calculator_readingAsOf') || '').split('|');
+    return value === currentValue && time ? new Date(Number(time)) : null;
+}
+
+// أي تعديل يدوي على القراءة الحالية يلغي التقدير
+document.getElementById('e-current-reading').addEventListener('input', () => {
+    localStorage.removeItem('calculator_readingAsOf');
+});
+
+function showReadingsError(msg) {
+    showModal(`<p style="color:var(--error-red);text-align:center;font-weight:bold;padding:20px;">${msg}</p>`, 'e-bill');
+}
+
+async function readingsImageSelected(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const loading = document.getElementById('ocr-loading');
+    loading.style.display = 'flex';
+    const url = URL.createObjectURL(file);
+    let worker = null;
+
+    try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+
+        const dots = findReadingDots(img);
+        if (!dots) {
+            showReadingsError('لم يتم العثور على القراءات في الصورة.');
+            return;
+        }
+
+        await loadTesseract();
+        worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '7' });
+
+        const read = async centerY => {
+            const { data: { text } } = await worker.recognize(cropReading(img, centerY));
+            return text.replace(/[^0-9.]/g, '').replace(/^\.+|\.+$/g, '');
+        };
+        const previous = await read(dots.previous + img.width * 0.0417);
+        const current  = await read(dots.current  - img.width * 0.0403);
+
+        if (!previous || !current || isNaN(Number(previous)) || isNaN(Number(current)) || Number(current) < Number(previous)) {
+            showReadingsError('تعذرت قراءة الأرقام بشكل صحيح، جرّب صورة أوضح.');
+            return;
+        }
+
+        switchToTab('elec');
+        if (consumptionMode) toggleConsumptionMode();
+        document.getElementById('e-previous-reading').value = previous;
+        document.getElementById('e-current-reading').value = current;
+        // قراءة الشركة تكون الساعة 12 صباحاً من يوم التقاط الصورة
+        const asOf = new Date(file.lastModified);
+        asOf.setHours(0, 0, 0, 0);
+        localStorage.setItem('calculator_readingAsOf', `${current}|${asOf.getTime()}`);
+    } catch (err) {
+        console.error(err);
+        showReadingsError('تعذرت قراءة الصورة، تأكد من الاتصال بالإنترنت وحاول مرة أخرى.');
+    } finally {
+        if (worker) await worker.terminate();
+        URL.revokeObjectURL(url);
+        loading.style.display = 'none';
+    }
+}
 
 </script>
 </body>
