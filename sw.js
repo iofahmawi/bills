@@ -1,5 +1,5 @@
 // sw.js
-const CACHE_NAME = 'e-bill-dynamic-v111';
+const CACHE_NAME = 'e-bill-dynamic-v165';
 // كاش مستقل لملفات التعرف على الأرقام (OCR) حتى لا يُحذف عند تحديث نسخة التطبيق
 const OCR_CACHE = 'ocr-assets-v1';
 const OCR_HOSTS = ['cdn.jsdelivr.net', 'tessdata.projectnaptha.com'];
