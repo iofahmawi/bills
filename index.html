@@ -1647,9 +1647,9 @@ function findReadingDots(img) {
 }
 
 // قص منطقة الرقم وتحويلها لأبيض/أسود
-function cropReading(img, centerY) {
-    const srcX = img.width * 0.197;
-    const srcW = img.width * 0.20;
+function cropReading(img, centerY, xFrac = 0.197, wFrac = 0.20) {
+    const srcX = img.width * xFrac;
+    const srcW = img.width * wFrac;
     const srcH = img.width * 0.061;
     const srcY = centerY - srcH / 2;
 
@@ -1728,8 +1728,20 @@ async function readingsImageSelected(e) {
         if (consumptionMode) toggleConsumptionMode();
         document.getElementById('e-previous-reading').value = previous;
         document.getElementById('e-current-reading').value = current;
-        // قراءة الشركة تكون الساعة 12 صباحاً من يوم التقاط الصورة
-        const asOf = new Date(file.lastModified);
+        // قراءة الشركة تكون الساعة 12 صباحاً من التاريخ المكتوب بجانب القراءة الحالية في الصورة،
+        // وإن تعذرت قراءته نعتمد تاريخ ملف الصورة
+        let asOf = new Date(file.lastModified);
+        try {
+            await worker.setParameters({ tessedit_char_whitelist: '0123456789-' });
+            const { data: { text: dateText } } = await worker.recognize(cropReading(img, dots.current, 0.56, 0.22));
+            const m = dateText.match(/(\d{4})-(\d{2})-(\d{2})/);
+            if (m) {
+                const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                const valid = d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]);
+                const ageDays = (Date.now() - d.getTime()) / 86400000;
+                if (valid && ageDays >= 0 && ageDays < 45) asOf = d;
+            }
+        } catch (e) { console.error(e); }
         asOf.setHours(0, 0, 0, 0);
         localStorage.setItem('calculator_readingAsOf', `${current}|${asOf.getTime()}`);
     } catch (err) {
