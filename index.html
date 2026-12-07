@@ -913,7 +913,7 @@ function calculateElectricBill() {
         </div>
         ${avgDivHtml}
         <div class="result-row" style="margin-top:15px;margin-bottom:10px;"><span class="result-label" style="font-weight:bold;font-size:0.94rem;">الاستهلاك الحالي ${formatNumber(consumption)} كيلوواط:</span></div>
-        ${estimatedSince > 0 ? `<div style="font-size:0.84rem;color:var(--text-main);margin:-4px 0 10px;font-weight:600;">يشمل <span style="font-weight:500;">${formatNumber(estimatedSince.toFixed(1))}</span> كيلوواط تقديرية بعد قراءة الساعة <span style="font-weight:500;">12</span> صباحاً</div>` : ''}
+        ${estimatedSince > 0 ? `<div style="font-size:calc(0.84rem + 0.5px);color:var(--text-main);margin:-4px 0 10px;">يشمل ${formatNumber(estimatedSince.toFixed(1))} كيلوواط تقديرية بعد قراءة الساعة 12 صباحاً</div>` : ''}
         <div class="table-container" style="">
             <table><thead><tr><th>الشريحة</th><th>الاستهلاك</th><th>التعرفة</th><th>الإجمالي</th></tr></thead>
             <tbody>${tableRowsHtml}</tbody></table>
